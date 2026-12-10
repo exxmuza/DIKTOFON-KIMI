@@ -1,0 +1,7 @@
+{
+  "name": "shift-dictation",
+  "version": "1.0.0",
+  "description": "Русский голосовой ввод для Kimi и любых программ Windows: зажмите левый Shift - говорите - отпустите - текст вставлен. Whisper via Groq. / Push-to-talk dictation for Kimi and any Windows app (Russian-first, any language).",
+  "keywords": ["voice", "dictation", "speech-to-text", "whisper", "groq", "russian", "kimi", "голосовой ввод", "диктовка", "распознавание речи", "кими"],
+  "skills": ["shift-dictation"]
+}

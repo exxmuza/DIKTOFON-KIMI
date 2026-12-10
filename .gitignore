@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+voice_typing.pid
+voice_typing.log
+_last_recording.wav
+voice_config.json
