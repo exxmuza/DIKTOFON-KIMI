@@ -30,7 +30,13 @@ import wave
 import winsound
 from ctypes import wintypes
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FROZEN = getattr(sys, "frozen", False)  # собрано PyInstaller (VoiceTyping.exe)
+if FROZEN:
+    BASE_DIR = os.path.dirname(sys.executable)
+else:
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+INSTALL_DIR = os.path.join(os.environ.get("LOCALAPPDATA", BASE_DIR), "VoiceTyping")
+INSTALLED_EXE = os.path.join(INSTALL_DIR, "VoiceTyping.exe")
 CONFIG_PATH = os.path.join(BASE_DIR, "voice_config.json")
 LOG_PATH = os.path.join(BASE_DIR, "voice_typing.log")
 TMP_WAV = os.path.join(BASE_DIR, "_last_recording.wav")
@@ -722,16 +728,210 @@ def open_feedback_window():
     except Exception as e:
         log("feedback window error: %s" % e)
 
+# ------------------------------------------------------------- exe-режим (PyInstaller)
+
+def ensure_resources():
+    """Рядом с exe должны лежать groq_upload.ps1 и mic.ico. В frozen-режиме
+    они спрятаны внутри exe — вытаскиваем при первом запуске."""
+    if not FROZEN:
+        return
+    meipass = getattr(sys, "_MEIPASS", None)
+    if not meipass:
+        return
+    for name in ("groq_upload.ps1", "mic.ico"):
+        dst = os.path.join(BASE_DIR, name)
+        src_f = os.path.join(meipass, name)
+        if not os.path.exists(dst) and os.path.exists(src_f):
+            try:
+                import shutil
+                shutil.copy(src_f, dst)
+            except Exception as e:
+                log("resource extract error %s: %s" % (name, e))
+
+def installed_here():
+    return (FROZEN
+            and os.path.normcase(os.path.abspath(sys.executable))
+                == os.path.normcase(os.path.abspath(INSTALLED_EXE)))
+
+def ask_key_dialog():
+    """Диалог первого запуска: просим ключ Groq. None — пользователь отказался."""
+    import tkinter as tk
+    from tkinter import messagebox
+    root = tk.Tk()
+    root.title("Shift Dictation — установка")
+    root.geometry("470x200")
+    root.lift()
+    root.attributes("-topmost", True)
+    tk.Label(root, text="Нужен бесплатный ключ Groq (распознавание речи):\n"
+                        "1. Откройте console.groq.com/keys и войдите\n"
+                        "2. Создайте ключ и вставьте его сюда",
+             justify="left", anchor="w").pack(fill="x", padx=12, pady=10)
+    ent = tk.Entry(root, width=58)
+    ent.pack(padx=12)
+    ent.focus_set()
+    result = {"key": None}
+    def ok():
+        k = ent.get().strip()
+        if not k.startswith("gsk_"):
+            messagebox.showwarning("Ключ", "Ключ должен начинаться с gsk_")
+            return
+        result["key"] = k
+        root.destroy()
+    def cancel():
+        root.destroy()
+    row = tk.Frame(root)
+    row.pack(fill="x", padx=12, pady=12)
+    tk.Button(row, text="Готово", command=ok, width=12).pack(side="right")
+    tk.Button(row, text="Отмена", command=cancel, width=10).pack(side="right", padx=8)
+    try:
+        ent.bind("<Return>", lambda e: ok())
+    except Exception:
+        pass
+    root.mainloop()
+    return result["key"]
+
+def write_config(path, key):
+    cfg = dict(DEFAULT_CONFIG)
+    cfg["groq_api_key"] = key
+    cfg["ptt_key"] = "LCtrl"
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+
+def make_startup_shortcut():
+    """Ярлык на exe в папке Автозагрузка; старый bat-автозапуск убираем."""
+    startup = os.path.join(os.environ.get("APPDATA", ""),
+                           "Microsoft", "Windows", "Start Menu", "Programs", "Startup")
+    if not os.path.isdir(startup):
+        return
+    old_bat = os.path.join(startup, "VoiceTyping.bat")
+    if os.path.exists(old_bat):
+        try:
+            os.remove(old_bat)
+        except Exception:
+            pass
+    ps = ("$ws=New-Object -ComObject WScript.Shell; "
+          "$s=$ws.CreateShortcut('{lnk}'); "
+          "$s.TargetPath='{exe}'; $s.WorkingDirectory='{wd}'; $s.Save()").format(
+          lnk=os.path.join(startup, "VoiceTyping.lnk"),
+          exe=INSTALLED_EXE, wd=INSTALL_DIR)
+    import subprocess as sp
+    sp.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps],
+           capture_output=True, creationflags=0x08000000)
+
+def self_install():
+    """Первый запуск скачанного exe: копируем себя в LocalAppData/VoiceTyping,
+    спрашиваем ключ (если конфига ещё нет), ставим автозапуск, стартуем демона."""
+    import shutil, subprocess as sp
+    try:
+        os.makedirs(INSTALL_DIR, exist_ok=True)
+        # ВСЕГДА перезаписываем: старый лаунчер/C#-обёртка не должна пережить установку
+        shutil.copy(sys.executable, INSTALLED_EXE)
+        cfg_path = os.path.join(INSTALL_DIR, "voice_config.json")
+        if not os.path.exists(cfg_path):
+            key = ask_key_dialog()
+            if not key:
+                log("install cancelled: no key")
+                return
+            write_config(cfg_path, key)
+        make_startup_shortcut()
+        log("self-install done, starting daemon")
+        sp.Popen([INSTALLED_EXE], cwd=INSTALL_DIR, close_fds=True,
+                 creationflags=0x00000008 | 0x00000200 | 0x08000000)
+    except Exception as e:
+        log("self-install error: %s" % e)
+
+def do_update_files():
+    """Скачать последний релиз и заменить файлы рядом с exe. Конфиг не трогаем."""
+    api = "https://api.github.com/repos/exxmuza/shift-dictation/releases/latest"
+    req = urllib.request.Request(api, headers={"User-Agent": "shift-dictation-updater",
+                                               "Accept": "application/vnd.github+json"})
+    rel = json.load(urllib.request.urlopen(req, timeout=30))
+    tag = rel.get("tag_name", "?")
+    asset = next((a for a in rel.get("assets", []) if a["name"].endswith(".zip")), None)
+    if not asset:
+        raise RuntimeError("no zip asset in release %s" % tag)
+    log("update: found release %s, downloading %s" % (tag, asset["name"]))
+    zip_path = os.path.join(os.environ["TEMP"], "sd_update.zip")
+    req2 = urllib.request.Request(asset["browser_download_url"],
+                                  headers={"User-Agent": "shift-dictation-updater"})
+    with urllib.request.urlopen(req2, timeout=180) as r, open(zip_path, "wb") as f:
+        f.write(r.read())
+    import zipfile, shutil
+    stage = os.path.join(os.environ["TEMP"], "sd_update_stage")
+    if os.path.isdir(stage):
+        shutil.rmtree(stage)
+    with zipfile.ZipFile(zip_path) as z:
+        z.extractall(stage)
+    entries = [e for e in os.listdir(stage) if os.path.isdir(os.path.join(stage, e))]
+    inner = os.path.join(stage, entries[0]) if entries else stage
+    keep = {"voice_config.json", "voice_typing.log", "feedback_box.json", "update_now.py"}
+    for name in os.listdir(inner):
+        if name in keep or name.endswith(".pyc"):
+            continue
+        src_f = os.path.join(inner, name)
+        dst_f = os.path.join(BASE_DIR, name)
+        if os.path.isfile(src_f):
+            with open(src_f, "rb") as f1, open(dst_f, "wb") as f2:
+                f2.write(f1.read())
+    log("update: files replaced (%s)" % tag)
+    return tag
+
+def update_worker_main():
+    """Точка входа --update-worker: запущены из устанавливаемого exe
+    (файл заблокирован). Копируем себя в TEMP, перезапускаем оттуда и выходим."""
+    import shutil, subprocess as sp
+    temp_exe = os.path.join(os.environ["TEMP"], "sd_updater.exe")
+    try:
+        if os.path.normcase(os.path.abspath(sys.executable)) != os.path.normcase(temp_exe):
+            shutil.copy(sys.executable, temp_exe)
+            sp.Popen([temp_exe, "--update-do"], cwd=BASE_DIR, close_fds=True,
+                     creationflags=0x00000008 | 0x00000200 | 0x08000000)
+            return
+        # мы — копия из TEMP (--update-do): убиваем работающего демона,
+        # иначе его exe занят и замена файлов упадёт с PermissionError
+        try:
+            pid_file = os.path.join(INSTALL_DIR, "voice_typing.pid")
+            old_pid = int(open(pid_file).read().strip())
+            subprocess.run(["taskkill", "/PID", str(old_pid), "/T", "/F"],
+                           capture_output=True, creationflags=0x08000000)
+            log("update: stopped daemon pid=%d" % old_pid)
+        except Exception as e:
+            log("update: stop daemon skipped: %s" % e)
+        time.sleep(2)
+        tag = do_update_files()
+        sp.Popen([os.path.join(INSTALL_DIR, "VoiceTyping.exe")],
+                 cwd=INSTALL_DIR, close_fds=True,
+                 creationflags=0x00000008 | 0x00000200 | 0x08000000)
+        log("update: daemon restarted (%s)" % tag)
+    except Exception as e:
+        log("update failed: %s" % e)
+        try:
+            sp.Popen([os.path.join(INSTALL_DIR, "VoiceTyping.exe")], cwd=INSTALL_DIR,
+                     close_fds=True, creationflags=0x00000008 | 0x00000200 | 0x08000000)
+        except Exception:
+            pass
+    # самоудаление временной копии
+    try:
+        sp.Popen('cmd /c ping 127.0.0.1 -n 4 >nul & del /q "{}"'.format(temp_exe),
+                 shell=True, creationflags=0x08000000)
+    except Exception:
+        pass
+
 def launch_update():
-    """Записать воркера на диск и запустить его детачем (он обновит файлы
-    и перезапустит демон - включая ту копию, которая сейчас работает)."""
-    worker = os.path.join(BASE_DIR, "update_now.py")
-    with open(worker, "w", encoding="utf-8") as f:
-        f.write(UPDATE_WORKER)
+    """Запустить воркера детачем (он обновит файлы и перезапустит демон,
+    включая ту копию, которая сейчас работает)."""
     log("update requested")
-    subprocess.Popen([sys.executable, worker],
-                     cwd=BASE_DIR, close_fds=True,
-                     creationflags=0x00000008 | 0x00000200 | 0x08000000)  # DETACHED|NEW_PROCESS_GROUP|NO_WINDOW
+    if FROZEN:
+        subprocess.Popen([sys.executable, "--update-worker"],
+                         cwd=BASE_DIR, close_fds=True,
+                         creationflags=0x00000008 | 0x00000200 | 0x08000000)
+    else:
+        worker = os.path.join(BASE_DIR, "update_now.py")
+        with open(worker, "w", encoding="utf-8") as f:
+            f.write(UPDATE_WORKER)
+        subprocess.Popen([sys.executable, worker],
+                         cwd=BASE_DIR, close_fds=True,
+                         creationflags=0x00000008 | 0x00000200 | 0x08000000)
     beep(1000, 80); time.sleep(0.08); beep(1400, 120)
 
 # ------------------------------------------------------------- запись одной фразы
@@ -909,5 +1109,11 @@ def self_test():
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
         self_test()
+    elif FROZEN and "--update-worker" in sys.argv:
+        update_worker_main()
+    elif FROZEN and not installed_here():
+        self_install()
     else:
+        if FROZEN:
+            ensure_resources()
         main_loop()
