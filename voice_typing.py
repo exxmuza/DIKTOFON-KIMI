@@ -842,6 +842,7 @@ def self_install():
 
 def do_update_files():
     """Скачать последний релиз и заменить файлы рядом с exe. Конфиг не трогаем."""
+    import urllib.request
     api = "https://api.github.com/repos/exxmuza/shift-dictation/releases/latest"
     req = urllib.request.Request(api, headers={"User-Agent": "shift-dictation-updater",
                                                "Accept": "application/vnd.github+json"})
