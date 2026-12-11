@@ -398,10 +398,12 @@ shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(NOTIFYICOND
 
 class TrayIcon:
     ID_EXIT = 1000
+    ID_UPDATE = 1001
     ID_KEY_BASE = 2000   # ID клавиш рации = ID_KEY_BASE + индекс в PTT_KEYS
 
     def __init__(self, icon_path, tip, cfg=None):
         self.want_exit = False
+        self.want_update = False
         self.tip = tip
         self.cfg = cfg
         kernel32.GetModuleHandleW.restype = wintypes.HMODULE
@@ -430,6 +432,7 @@ class TrayIcon:
             flags = 0x0008 if name == cur else 0x0000   # MF_CHECKED
             user32.AppendMenuW(self.menu, flags, self.ID_KEY_BASE + i, KEY_LABELS[name])
         user32.AppendMenuW(self.menu, 0x0800, 0, None)          # разделитель
+        user32.AppendMenuW(self.menu, 0x0000, self.ID_UPDATE, "Обновить программу")
         user32.AppendMenuW(self.menu, 0x0000, self.ID_EXIT, "Выход")
         self._add_icon()
 
@@ -489,6 +492,9 @@ class TrayIcon:
                 if cmd == self.ID_EXIT:
                     self.want_exit = True
                     return 0
+                if cmd == self.ID_UPDATE:
+                    self.want_update = True
+                    return 0
                 base = self.ID_KEY_BASE
                 if base <= cmd < base + len(self.key_names):
                     self._select_key(cmd - base)
@@ -530,6 +536,92 @@ def transcribe(cfg, wav_path):
         err = p.stderr.decode("utf-8", "ignore").strip()
         raise RuntimeError("groq upload failed: %s %s" % (out[:400], err[:200]))
     return out
+
+# ------------------------------------------------------------- обновление
+# Отдельный воркер: качает последний релиз с GitHub, заменяет файлы
+# (конфиг с ключом НЕ трогает) и перезапускает демон. Запускается детачем,
+# чтобы пережить остановку родительского демона.
+
+UPDATE_WORKER = r"""
+import json, os, subprocess, sys, time, urllib.request
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+LOG = os.path.join(BASE, "voice_typing.log")
+
+def log(m):
+    try:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + m + "\n")
+    except Exception:
+        pass
+
+def main():
+    api = "https://api.github.com/repos/exxmuza/shift-dictation/releases/latest"
+    try:
+        # 1. остановить текущий демон (иначе заменим файлы под работающим процессом)
+        pid_file = os.path.join(BASE, "voice_typing.pid")
+        try:
+            old_pid = int(open(pid_file).read().strip())
+            subprocess.run(["taskkill", "/PID", str(old_pid), "/T", "/F"],
+                           capture_output=True, creationflags=0x08000000)
+            log("update: stopped old daemon pid=%d" % old_pid)
+            time.sleep(1)
+        except Exception:
+            pass
+        req = urllib.request.Request(api, headers={"User-Agent": "shift-dictation-updater",
+                                                   "Accept": "application/vnd.github+json"})
+        rel = json.load(urllib.request.urlopen(req, timeout=30))
+        tag = rel.get("tag_name", "?")
+        asset = next((a for a in rel.get("assets", []) if a["name"].endswith(".zip")), None)
+        if not asset:
+            log("update: no zip asset in release %s" % tag)
+            return
+        log("update: found release %s, downloading %s" % (tag, asset["name"]))
+        zip_path = os.path.join(os.environ["TEMP"], "sd_update.zip")
+        req2 = urllib.request.Request(asset["browser_download_url"],
+                                      headers={"User-Agent": "shift-dictation-updater"})
+        with urllib.request.urlopen(req2, timeout=120) as r, open(zip_path, "wb") as f:
+            f.write(r.read())
+        import zipfile
+        stage = os.path.join(os.environ["TEMP"], "sd_update_stage")
+        if os.path.isdir(stage):
+            import shutil; shutil.rmtree(stage)
+        with zipfile.ZipFile(zip_path) as z:
+            z.extractall(stage)
+        inner = os.path.join(stage, "shift-dictation")
+        # не трогаем конфиг (ключ!), логи и сам воркер
+        keep = {"voice_config.json", "voice_typing.log", "update_now.py"}
+        for name in os.listdir(inner):
+            if name in keep or name.endswith(".pyc"):
+                continue
+            src = os.path.join(inner, name)
+            dst = os.path.join(BASE, name)
+            if os.path.isfile(src):
+                with open(src, "rb") as f1, open(dst, "wb") as f2:
+                    f2.write(f1.read())
+        log("update: files replaced, restarting daemon (%s)" % tag)
+    except Exception as e:
+        log("update failed: %s" % e)
+    # перезапуск
+    exe = os.path.join(BASE, "VoiceTyping.exe")
+    if os.path.exists(exe):
+        subprocess.Popen([exe], cwd=BASE, creationflags=0x08000000)
+
+if __name__ == "__main__":
+    main()
+"""
+
+def launch_update():
+    """Записать воркера на диск и запустить его детачем (он обновит файлы
+    и перезапустит демон - включая ту копию, которая сейчас работает)."""
+    worker = os.path.join(BASE_DIR, "update_now.py")
+    with open(worker, "w", encoding="utf-8") as f:
+        f.write(UPDATE_WORKER)
+    log("update requested")
+    subprocess.Popen([sys.executable, worker],
+                     cwd=BASE_DIR, close_fds=True,
+                     creationflags=0x00000008 | 0x00000200 | 0x08000000)  # DETACHED|NEW_PROCESS_GROUP|NO_WINDOW
+    beep(1000, 80); time.sleep(0.08); beep(1400, 120)
 
 # ------------------------------------------------------------- запись одной фразы
 
@@ -618,6 +710,9 @@ def main_loop():
             if tray is not None:
                 pump_messages(tray)
                 if tray.want_exit:
+                    break
+                if tray.want_update:
+                    launch_update()
                     break
             now = time.time()
             cur_vk = ptt_vk(cfg)
