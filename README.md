@@ -106,7 +106,7 @@
 
 Репозиторий содержит манифест Kimi-плагина. Попросите Kimi Work:
 
-> «Установи плагин с GitHub: https://github.com/exxmuza/shift-dictation и настрой голосовой ввод»
+> «Установи плагин с GitHub: https://github.com/exxmuza/DIKTOFON-KIMI и настрой голосовой ввод»
 
 — или зарегистрируйте вручную:
 
@@ -114,7 +114,7 @@
 kimi-daimon kimi-plugin register-personal <папка репозитория> --share-dir "%APPDATA%\kimi-desktop\daimon-share"
 ```
 
-Затем в клиенте Kimi: Плагины → вкладка «个人/Personal» → установить «shift-dictation».
+Затем в клиенте Kimi: Плагины → вкладка «个人/Personal» → установить «DIKTOFON-KIMI».
 
 ## Удаление
 
@@ -150,7 +150,7 @@ kimi-daimon kimi-plugin register-personal <папка репозитория> --
 
 ## English
 
-**Kimi's built-in microphone doesn't understand Russian?** Its speech recognition is the browser Web Speech API — weak/nonexistent Russian support, and no plugin fixes that. **Shift Dictation is a proven workaround.**
+**Kimi's built-in microphone doesn't understand Russian?** Its speech recognition is the browser Web Speech API — weak/nonexistent Russian support, and no plugin fixes that. **Diktofon Kimi is a proven workaround.**
 
 Hold the **push-to-talk key** (default **Left Ctrl**; pick any of 3 in the tray menu: Shift / Ctrl / Caps Lock) → speak Russian → release → the transcript is pasted at the cursor in **any Windows app** (Kimi chat, browsers, VS Code, Word, Telegram). Powered by **Whisper large-v3-turbo via Groq's free API** — 2–8 s per phrase, excellent Russian accuracy.
 
