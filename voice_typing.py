@@ -359,11 +359,13 @@ shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(NOTIFYICOND
 class TrayIcon:
     ID_EXIT = 1000
     ID_UPDATE = 1001
+    ID_FEEDBACK = 1002
     ID_KEY_BASE = 2000   # ID клавиш рации = ID_KEY_BASE + индекс в PTT_KEYS
 
     def __init__(self, icon_path, tip, cfg=None):
         self.want_exit = False
         self.want_update = False
+        self.want_feedback = False
         self.tip = tip
         self.cfg = cfg
         kernel32.GetModuleHandleW.restype = wintypes.HMODULE
@@ -393,6 +395,7 @@ class TrayIcon:
             user32.AppendMenuW(self.menu, flags, self.ID_KEY_BASE + i, KEY_LABELS[name])
         user32.AppendMenuW(self.menu, 0x0800, 0, None)          # разделитель
         user32.AppendMenuW(self.menu, 0x0000, self.ID_UPDATE, "Обновить программу")
+        user32.AppendMenuW(self.menu, 0x0000, self.ID_FEEDBACK, "Книга жалоб и предложений")
         user32.AppendMenuW(self.menu, 0x0000, self.ID_EXIT, "Выход")
         self._add_icon()
 
@@ -454,6 +457,9 @@ class TrayIcon:
                     return 0
                 if cmd == self.ID_UPDATE:
                     self.want_update = True
+                    return 0
+                if cmd == self.ID_FEEDBACK:
+                    self.want_feedback = True
                     return 0
                 base = self.ID_KEY_BASE
                 if base <= cmd < base + len(self.key_names):
@@ -567,6 +573,99 @@ if __name__ == "__main__":
     main()
 """
 
+# ------------------------------------------------------------- книга жалоб
+# Окно обратной связи: текст шифруется (Fernet) и уходит в приватный
+# репозиторий issue'ом; без токена — складывается в локальную
+# зашифрованную «почтовую ящик» feedback_box.json рядом с конфигом.
+# Никакой присланный текст никогда не исполняется — это просто текст.
+
+FEEDBACK_REPO = "exxmuza/sd-feedback"
+FEEDBACK_TOKEN = ""  # fine-grained PAT (только issues в sd-feedback) — добавляется при сборке
+FEEDBACK_KEY = b"C8_YMUNVM9cyJjTncfxR8oQy1DZfn8uzXnqJLkVeHRs="
+
+def sanitize_feedback(text):
+    # только обычный текст: выкидываем управляющие символы, ограничиваем длину
+    text = "".join(ch for ch in text if ch in "\n\t" or ord(ch) >= 32)
+    return text.strip()[:3000]
+
+def submit_feedback(text):
+    from cryptography.fernet import Fernet
+    blob = Fernet(FEEDBACK_KEY).encrypt(text.encode("utf-8")).decode("ascii")
+    # локальная зашифрованная копия — всегда
+    box = os.path.join(BASE_DIR, "feedback_box.json")
+    try:
+        try:
+            items = json.load(open(box, encoding="utf-8"))
+        except Exception:
+            items = []
+        items.append({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "blob": blob})
+        with open(box, "w", encoding="utf-8") as f:
+            json.dump(items, f, ensure_ascii=False, indent=1)
+    except Exception as e:
+        log("feedback local save error: %s" % e)
+    if not FEEDBACK_TOKEN:
+        return "local"
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            "https://api.github.com/repos/%s/issues" % FEEDBACK_REPO,
+            data=json.dumps({"title": "Жалоба/предложение %s" % time.strftime("%Y-%m-%d %H:%M"),
+                             "body": blob, "labels": ["feedback"]}).encode("utf-8"),
+            headers={"Authorization": "Bearer %s" % FEEDBACK_TOKEN,
+                     "Accept": "application/vnd.github+json",
+                     "Content-Type": "application/json",
+                     "User-Agent": "shift-dictation-feedback"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            r.read()
+        return "sent"
+    except Exception as e:
+        log("feedback post error: %s" % e)
+        return "local"
+
+def open_feedback_window():
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+    except Exception as e:
+        log("feedback window error: %s" % e)
+        return
+    try:
+        root = tk.Tk()
+        root.title("Книга жалоб и предложений")
+        root.geometry("480x340")
+        tk.Label(root, text="Напишите, что не так, чего не хватает или какую кнопку добавить.\n"
+                            "Текст зашифруется и попадёт напрямую разработчику.",
+                 justify="left", anchor="w").pack(fill="x", padx=10, pady=8)
+        txt = tk.Text(root, wrap="word", font=("Segoe UI", 10))
+        txt.pack(fill="both", expand=True, padx=10)
+        txt.focus_set()
+
+        def send():
+            text = sanitize_feedback(txt.get("1.0", "end"))
+            if not text:
+                messagebox.showinfo("Книга жалоб", "Пусто — напишите хоть пару слов.")
+                return
+            try:
+                mode = submit_feedback(text)
+                log("feedback %s: %d chars" % (mode, len(text)))
+                if mode == "sent":
+                    messagebox.showinfo("Книга жалоб", "Спасибо! Отправлено разработчику.")
+                else:
+                    messagebox.showinfo("Книга жалоб",
+                                        "Спасибо! Записано в зашифрованную книгу — разработчик прочитает.")
+                root.destroy()
+            except Exception as e:
+                log("feedback send error: %s" % e)
+                messagebox.showerror("Книга жалоб", "Не получилось записать: %s" % e)
+
+        btns = tk.Frame(root)
+        btns.pack(fill="x", padx=10, pady=8)
+        tk.Button(btns, text="Отправить", command=send, width=14).pack(side="right")
+        tk.Button(btns, text="Отмена", command=root.destroy, width=10).pack(side="right", padx=6)
+        root.mainloop()
+    except Exception as e:
+        log("feedback window error: %s" % e)
+
 def launch_update():
     """Записать воркера на диск и запустить его детачем (он обновит файлы
     и перезапустит демон - включая ту копию, которая сейчас работает)."""
@@ -655,6 +754,10 @@ def main_loop():
                 if tray.want_update:
                     launch_update()
                     break
+                if tray.want_feedback:
+                    tray.want_feedback = False
+                    import threading
+                    threading.Thread(target=open_feedback_window, daemon=True).start()
             now = time.time()
             shift = key_down(ptt_vk(cfg))
             other = other_key_down()
