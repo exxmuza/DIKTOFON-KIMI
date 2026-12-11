@@ -12,7 +12,7 @@ def log(m):
         pass
 
 def main():
-    api = "https://api.github.com/repos/exxmuza/shift-dictation/releases/latest"
+    api = "https://api.github.com/repos/exxmuza/DIKTOFON-KIMI/releases/latest"
     try:
         # 1. остановить текущий демон (иначе заменим файлы под работающим процессом)
         pid_file = os.path.join(BASE, "voice_typing.pid")
