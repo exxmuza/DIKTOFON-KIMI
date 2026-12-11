@@ -1,14 +1,18 @@
 # -*- coding: utf-8 -*-
 """
 Голосовой ввод для Windows — режим «рации».
-  - зажали ЛЕВЫЙ SHIFT и держите ~0.5 сек (звуковой сигнал) -> идёт запись
-  - говорите по-русски, не отпуская Shift
-  - отпустили Shift -> речь уходит в Groq Whisper, распознанный текст
+  - зажали клавишу рации (по умолчанию ЛЕВЫЙ CTRL) и держите ~0.5 сек
+    (звуковой сигнал) -> идёт запись
+  - говорите по-русски, не отпуская клавишу
+  - отпустили -> речь уходит в Groq Whisper, распознанный текст
     вставляется в то поле, где стоит курсор (чат Kimi, код и т.д.)
   - Esc во время записи -> отмена
 
-Защита от случайного срабатывания: если с Shift нажимают другие клавиши
-(набор заглавных букв, выделение), запись НЕ начинается.
+Клавиша рации выбирается галочкой в меню трей-иконки
+(правый клик по микрофону): Shift / Ctrl / Caps Lock / кнопки мыши.
+
+Защита от случайного срабатывания: если вместе с клавишей рации нажимают
+другие клавиши (горячие комбинации), запись НЕ начинается.
 
 Настройки лежат в файле voice_config.json рядом со скриптом.
 Лог: voice_typing.log рядом со скриптом.
@@ -39,7 +43,7 @@ DEFAULT_CONFIG = {
     "max_duration_sec": 300,     # авто-остановка записи
     "min_duration_sec": 0.4,     # слишком короткие фразы игнорируем
     "paste_trailing_space": True, # добавлять пробел после текста
-    "ptt_key": "LShift",           # клавиша рации: зажали - говорите, отпустили - отправка
+    "ptt_key": "LCtrl",            # клавиша рации: зажали - говорите, отпустили - отправка
     "hold_to_start_sec": 0.45    # задержка, чтобы не ловить набор заглавных букв
 }
 
@@ -179,8 +183,33 @@ class Recorder:
 # ------------------------------------------------------------- клавиатура
 
 user32 = ctypes.windll.user32
-VK_LSHIFT = 0xA0   # левый Shift
 VK_ESCAPE = 0x1B
+
+# кандидаты на клавишу рации: не печатают символы и почти не задействованы
+# в комбинациях; выбирается галочкой в меню трея
+PTT_KEYS = {
+    "LShift": 0xA0,    # левый Shift
+    "LCtrl": 0xA2,     # левый Ctrl
+    "RShift": 0xA1,    # правый Shift (правая сторона почти свободна)
+    "RCtrl": 0xA3,     # правый Ctrl
+    "CapsLock": 0x14,  # Caps Lock - классика раций (Discord и т.п.)
+    "LMouse": 0x01,    # левая кнопка мыши (осторожно: выделение/перетаскивание)
+    "MMouse": 0x04,    # средняя кнопка (клик колесом)
+    "MouseBack": 0x05, # боковая кнопка мыши "назад"
+    "MouseFwd": 0x06,  # боковая кнопка мыши "вперед"
+}
+KEY_LABELS = {
+    "LShift": "Левый Shift",
+    "LCtrl": "Левый Ctrl",
+    "RShift": "Правый Shift",
+    "RCtrl": "Правый Ctrl",
+    "CapsLock": "Caps Lock",
+    "LMouse": "Левая кнопка мыши",
+    "MMouse": "Средняя кнопка (колесо)",
+    "MouseBack": "Боковая мыши «назад»",
+    "MouseFwd": "Боковая мыши «вперед»",
+}
+DEFAULT_PTT = "LCtrl"
 
 def key_down(vk):
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
@@ -261,7 +290,7 @@ NIM_ADD = 0
 NIM_DELETE = 2
 WM_TRAY = 0x8001           # WM_USER + 1
 WM_QUIT_ = 0x0012
-TIP_TEXT = "Голосовой ввод: зажмите левый Shift и говорите"
+TIP_TEXT = "Голосовой ввод: зажмите клавишу рации и говорите"
 
 class NOTIFYICONDATAW(ctypes.Structure):
     _fields_ = [
@@ -329,6 +358,7 @@ user32.RegisterWindowMessageW.restype = wintypes.UINT
 user32.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
 user32.CreatePopupMenu.restype = wintypes.HANDLE
 user32.AppendMenuW.argtypes = [wintypes.HANDLE, wintypes.UINT, wintypes.UINT, wintypes.LPCWSTR]
+user32.CheckMenuItem.argtypes = [wintypes.HANDLE, wintypes.UINT, wintypes.UINT]
 user32.TrackPopupMenu.argtypes = [wintypes.HANDLE, wintypes.UINT, ctypes.c_int, ctypes.c_int,
                                   ctypes.c_int, wintypes.HWND, wintypes.LPVOID]
 user32.SetForegroundWindow.argtypes = [wintypes.HWND]
@@ -340,10 +370,12 @@ shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(NOTIFYICOND
 
 class TrayIcon:
     ID_EXIT = 1000
+    ID_KEY_BASE = 2000   # ID клавиш рации = ID_KEY_BASE + индекс в PTT_KEYS
 
-    def __init__(self, icon_path, tip):
+    def __init__(self, icon_path, tip, cfg=None):
         self.want_exit = False
         self.tip = tip
+        self.cfg = cfg
         kernel32.GetModuleHandleW.restype = wintypes.HMODULE
         self.hinst = kernel32.GetModuleHandleW(None)
         self._wndproc = WNDPROC(self._on_msg)   # держим ссылку!
@@ -362,11 +394,31 @@ class TrayIcon:
         if not self.hwnd:
             raise RuntimeError("CreateWindowExW failed")
         self.taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")
+        self.key_names = list(PTT_KEYS.keys())
         self.menu = user32.CreatePopupMenu()
-        user32.AppendMenuW(self.menu, 0x0001, 0, "Голосовой ввод: левый Shift = диктовка")
+        user32.AppendMenuW(self.menu, 0x0001, 0, "Клавиша рации (диктовки):")
+        cur = (cfg or {}).get("ptt_key", DEFAULT_PTT)
+        for i, name in enumerate(self.key_names):
+            flags = 0x0008 if name == cur else 0x0000   # MF_CHECKED
+            user32.AppendMenuW(self.menu, flags, self.ID_KEY_BASE + i, KEY_LABELS[name])
         user32.AppendMenuW(self.menu, 0x0800, 0, None)          # разделитель
         user32.AppendMenuW(self.menu, 0x0000, self.ID_EXIT, "Выход")
         self._add_icon()
+
+    def _select_key(self, idx):
+        """Поставить галочку на выбранной клавише и сохранить в конфиг."""
+        name = self.key_names[idx]
+        if self.cfg is not None:
+            self.cfg["ptt_key"] = name
+            try:
+                with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+                    json.dump(self.cfg, f, ensure_ascii=False, indent=2)
+            except Exception as e:
+                log("config write error: %s" % e)
+        for i in range(len(self.key_names)):
+            user32.CheckMenuItem(self.menu, self.ID_KEY_BASE + i,
+                                 0x0008 if i == idx else 0x0000)
+        log("ptt key set to %s" % name)
 
     def _nid(self):
         nid = NOTIFYICONDATAW()
@@ -405,8 +457,13 @@ class TrayIcon:
                 self._add_icon()
                 return 0
             if msg == 0x0111:                # WM_COMMAND
-                if (wparam & 0xFFFF) == self.ID_EXIT:
+                cmd = wparam & 0xFFFF
+                if cmd == self.ID_EXIT:
                     self.want_exit = True
+                    return 0
+                base = self.ID_KEY_BASE
+                if base <= cmd < base + len(self.key_names):
+                    self._select_key(cmd - base)
                     return 0
         except Exception:
             pass
@@ -441,9 +498,14 @@ def transcribe(cfg, wav_path):
 
 # ------------------------------------------------------------- запись одной фразы
 
+def ptt_vk(cfg):
+    """Виртуальный код клавиши рации из конфига."""
+    return PTT_KEYS.get(cfg.get("ptt_key", "LCtrl"), 0xA2)
+
 def record_while_shift_held(cfg):
-    """Записывает, пока левый Shift зажат. Отпускание Shift -> стоп. Esc -> отмена.
+    """Записывает, пока клавиша рации зажата. Отпускание -> стоп. Esc -> отмена.
     Возвращает путь к WAV или None."""
+    vk = ptt_vk(cfg)
     rec = Recorder(cfg["sample_rate"])
     chunks = []
     prev_esc = False
@@ -459,7 +521,7 @@ def record_while_shift_held(cfg):
                 cancelled = True
                 break
             prev_esc = esc
-            if not key_down(VK_LSHIFT):       # отпустили Shift -> стоп
+            if not key_down(vk):              # отпустили клавишу -> стоп
                 break
             if time.time() - t0 > cfg["max_duration_sec"]:
                 break
@@ -492,7 +554,7 @@ def main_loop():
         f.write(str(os.getpid()))
     tray = None
     try:
-        tray = TrayIcon(os.path.join(BASE_DIR, "mic.ico"), TIP_TEXT)
+        tray = TrayIcon(os.path.join(BASE_DIR, "mic.ico"), TIP_TEXT, cfg)
     except Exception as e:
         log("tray error: %s" % e)
     log("daemon started, push-to-talk=%s (hold %.2fs to arm)" % (cfg["ptt_key"], cfg["hold_to_start_sec"]))
@@ -508,7 +570,7 @@ def main_loop():
                 if tray.want_exit:
                     break
             now = time.time()
-            shift = key_down(VK_LSHIFT)
+            shift = key_down(ptt_vk(cfg))
             other = other_key_down()
             if other:
                 last_other = now

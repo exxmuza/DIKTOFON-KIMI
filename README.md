@@ -5,7 +5,7 @@
 
 **Вот проверенное решение. Работает.**
 
-Зажимаете **левый Shift** — говорите по-русски — отпускаете Shift — распознанный текст **вставляется туда, где стоит курсор**: в чат Kimi, в код, в любую программу Windows. Распознавание — модель **Whisper (whisper-large-v3-turbo) через бесплатный API Groq**: дословно понимает русскую речь, 2–8 секунд на фразу, работает со сложными техническими текстами.
+Зажимаете **клавишу рации** (по умолчанию **левый Ctrl**, выбирается галочкой в меню трея) — говорите по-русски — отпускаете — распознанный текст **вставляется туда, где стоит курсор**: в чат Kimi, в код, в любую программу Windows. Распознавание — модель **Whisper (whisper-large-v3-turbo) через бесплатный API Groq**: дословно понимает русскую речь, 2–8 секунд на фразу, работает со сложными техническими текстами.
 
 Проверено в бою: диктовка технических заданий в Kimi часы напролёт.
 
@@ -13,20 +13,24 @@
 
 ```
 Курсор в поле чата Kimi
-   ↓  зажать ЛЕВЫЙ SHIFT (~0.5 с, писк)
+   ↓  зажать КЛАВИШУ РАЦИИ — по умолчанию ЛЕВЫЙ CTRL (~0.5 с, писк)
 говорите: «создай скрипт, который чистит временные файлы»
-   ↓  отпустить SHIFT
+   ↓  отпустить клавишу
 В поле появляется: создай скрипт, который чистит временные файлы 
 ```
 
+**Клавиша рации выбирается без перезапуска**: правый клик по значку микрофона в трее → галочкой отмечаете одну из девяти:
+левый/правый **Shift**, левый/правый **Ctrl**, **Caps Lock**, **левая / средняя / боковые кнопки мыши**.
+Выбор сохраняется в конфиг сразу.
+
 ## Возможности
 
-- 🎙 **Push-to-talk «как рация»**: левый Shift зажали — записываете, отпустили — текст вставлен. Одна кнопка, никаких окон.
+- 🎙 **Push-to-talk «как рация»**: клавишу зажали — записываете, отпустили — текст вставлен. Одна кнопка, никаких окон. Клавиша выбирается в меню трея: Shift, Ctrl, Caps Lock или кнопки мыши.
 - 🇷🇺 **Отличный русский из коробки** (Whisper large-v3-turbo, язык задаётся в конфиге — подойдёт любой из 99 языков).
 - 🪟 **Работает в ЛЮБОЙ программе Windows**: Kimi, браузеры, Telegram, Word, VS Code, PyCharm, блокнот, формы на сайтах.
 - 🚀 **Автозапуск с Windows**, значок в системном трее (правый клик → «Выход»).
 - 🔒 Ключ API хранится только локально, в вашем конфиге. Аудио отправляется в Groq (см. раздел «Приватность»).
-- 🧠 Защита от случайного срабатывания: если с Shift нажимают другие клавиши (набор заглавных букв, выделение текста), запись не начинается.
+- 🧠 Защита от случайного срабатывания: если вместе с клавишей рации нажимают другие клавиши (горячие комбинации, набор текста), запись не начинается.
 - ⛔ Esc во время записи — отмена.
 
 ## Требования
@@ -51,7 +55,8 @@
 | `groq_api_key` | — | ваш ключ gsk_... |
 | `model` | `whisper-large-v3-turbo` | `whisper-large-v3` — чуть точнее, медленнее |
 | `language` | `ru` | код языка ISO 639-1 |
-| `hold_to_start_sec` | `0.45` | сколько держать Shift до начала записи |
+| `hold_to_start_sec` | `0.45` | сколько держать клавишу до начала записи |
+| `ptt_key` | `LCtrl` | клавиша рации (удобнее менять галочкой в меню трея): `LShift`, `LCtrl`, `RShift`, `RCtrl`, `CapsLock`, `LMouse`, `MMouse`, `MouseBack`, `MouseFwd` |
 | `paste_trailing_space` | `true` | добавлять пробел после вставленного текста |
 
 ## Установка как плагин Kimi Work
@@ -84,12 +89,12 @@ kimi-daimon kimi-plugin register-personal <папка репозитория> --
 
 | Симптом | Решение |
 |---|---|
-| Нет писка при зажатии Shift | Убедитесь, что программа запущена (значок в трее). Увеличьте `hold_to_start_sec` до 0.6 |
+| Нет писка при зажатии клавиши | Убедитесь, что программа запущена (значок в трее). Увеличьте `hold_to_start_sec` до 0.6 |
 | Писк есть, текста нет | Проверьте `voice_typing.log` в `%LOCALAPPDATA%\VoiceTyping` — там причина |
 | «Python не найден» | Переустановите Python с галочкой «Add to PATH» или пропишите полный путь к pythonw в `start-voice-typing.bat` |
 | Ошибки 403 от Groq | Ключ неверен или отозван; создайте новый на console.groq.com/keys |
 | Вставка не проходит в программе «от администратора» | Ограничение безопасности Windows (UIPI) — запускайте обе программы с одинаковым уровнем прав |
-| Срабатывает на набор заглавных букв | Не должно: запись начинается только при удержании Shift одного без других клавиш ≥ 0.45 с |
+| Срабатывает на набор заглавных букв | Не должно: запись начинается только при удержании клавиши одной, без других клавиш, ≥ 0.45 с. Если мешает — смените клавишу в меню трея (например, на левый Ctrl или Caps Lock) |
 
 ## Технические детали
 
@@ -103,7 +108,7 @@ kimi-daimon kimi-plugin register-personal <папка репозитория> --
 
 **Kimi's built-in microphone doesn't understand Russian?** Its speech recognition is the browser Web Speech API — weak/nonexistent Russian support, and no plugin fixes that. **Shift Dictation is a proven workaround.**
 
-Hold **Left Shift** → speak Russian → release Shift → the transcript is pasted at the cursor in **any Windows app** (Kimi chat, browsers, VS Code, Word, Telegram). Powered by **Whisper large-v3-turbo via Groq's free API** — 2–8 s per phrase, excellent Russian accuracy.
+Hold the **push-to-talk key** (default **Left Ctrl**; pick any of 9 in the tray menu: Shift / Ctrl / Caps Lock / mouse buttons) → speak Russian → release → the transcript is pasted at the cursor in **any Windows app** (Kimi chat, browsers, VS Code, Word, Telegram). Powered by **Whisper large-v3-turbo via Groq's free API** — 2–8 s per phrase, excellent Russian accuracy.
 
 **Install:** install Python 3.10+ (check "Add to PATH") → get a free key at [console.groq.com/keys](https://console.groq.com/keys) → run `install.bat` → paste the key. Autostarts with Windows, tray icon included, any language configurable.
 
