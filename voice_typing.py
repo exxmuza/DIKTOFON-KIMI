@@ -670,7 +670,9 @@ def open_feedback_window():
         tk.Label(root, text="Напишите, что не так, чего не хватает или какую кнопку добавить.\n"
                             "Текст зашифруется и попадёт напрямую разработчику.",
                  justify="left", anchor="w").pack(fill="x", padx=10, pady=8)
-        txt = tk.Text(root, wrap="word", font=("Segoe UI", 10))
+        # height=8 ОБЯЗАТЕЛЕН: у tk.Text дефолт 24 строки, оно съедает окно
+        # и спрессовывает кнопки в 1px
+        txt = tk.Text(root, wrap="word", font=("Segoe UI", 10), height=8)
         txt.pack(fill="both", expand=True, padx=10)
         txt.focus_set()
         global FEEDBACK_ROOT, FEEDBACK_TEXT
