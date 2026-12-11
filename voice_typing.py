@@ -634,6 +634,14 @@ def open_feedback_window():
         root = tk.Tk()
         root.title("Книга жалоб и предложений")
         root.geometry("480x340")
+        # окно должно появляться поверх всех, а не прятаться за ними
+        root.lift()
+        root.attributes("-topmost", True)
+        root.after(400, lambda: root.attributes("-topmost", False))
+        try:
+            root.focus_force()
+        except Exception:
+            pass
         tk.Label(root, text="Напишите, что не так, чего не хватает или какую кнопку добавить.\n"
                             "Текст зашифруется и попадёт напрямую разработчику.",
                  justify="left", anchor="w").pack(fill="x", padx=10, pady=8)

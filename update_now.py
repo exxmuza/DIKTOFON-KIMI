@@ -31,31 +31,34 @@ def main():
         asset = next((a for a in rel.get("assets", []) if a["name"].endswith(".zip")), None)
         if not asset:
             log("update: no zip asset in release %s" % tag)
-            return
-        log("update: found release %s, downloading %s" % (tag, asset["name"]))
-        zip_path = os.path.join(os.environ["TEMP"], "sd_update.zip")
-        req2 = urllib.request.Request(asset["browser_download_url"],
-                                      headers={"User-Agent": "shift-dictation-updater"})
-        with urllib.request.urlopen(req2, timeout=120) as r, open(zip_path, "wb") as f:
-            f.write(r.read())
-        import zipfile
-        stage = os.path.join(os.environ["TEMP"], "sd_update_stage")
-        if os.path.isdir(stage):
-            import shutil; shutil.rmtree(stage)
-        with zipfile.ZipFile(zip_path) as z:
-            z.extractall(stage)
-        inner = os.path.join(stage, "shift-dictation")
-        # не трогаем конфиг (ключ!), логи и сам воркер
-        keep = {"voice_config.json", "voice_typing.log", "update_now.py"}
-        for name in os.listdir(inner):
-            if name in keep or name.endswith(".pyc"):
-                continue
-            src = os.path.join(inner, name)
-            dst = os.path.join(BASE, name)
-            if os.path.isfile(src):
-                with open(src, "rb") as f1, open(dst, "wb") as f2:
-                    f2.write(f1.read())
-        log("update: files replaced, restarting daemon (%s)" % tag)
+        else:
+            log("update: found release %s, downloading %s" % (tag, asset["name"]))
+            zip_path = os.path.join(os.environ["TEMP"], "sd_update.zip")
+            req2 = urllib.request.Request(asset["browser_download_url"],
+                                          headers={"User-Agent": "shift-dictation-updater"})
+            with urllib.request.urlopen(req2, timeout=120) as r, open(zip_path, "wb") as f:
+                f.write(r.read())
+            import zipfile
+            stage = os.path.join(os.environ["TEMP"], "sd_update_stage")
+            if os.path.isdir(stage):
+                import shutil; shutil.rmtree(stage)
+            with zipfile.ZipFile(zip_path) as z:
+                z.extractall(stage)
+            # папка внутри архива может называться как угодно — берём единственную
+            entries = [e for e in os.listdir(stage)
+                       if os.path.isdir(os.path.join(stage, e))]
+            inner = os.path.join(stage, entries[0]) if entries else stage
+            # не трогаем конфиг (ключ!), логи и сам воркер
+            keep = {"voice_config.json", "voice_typing.log", "update_now.py"}
+            for name in os.listdir(inner):
+                if name in keep or name.endswith(".pyc"):
+                    continue
+                src = os.path.join(inner, name)
+                dst = os.path.join(BASE, name)
+                if os.path.isfile(src):
+                    with open(src, "rb") as f1, open(dst, "wb") as f2:
+                        f2.write(f1.read())
+            log("update: files replaced, restarting daemon (%s)" % tag)
     except Exception as e:
         log("update failed: %s" % e)
     # перезапуск
