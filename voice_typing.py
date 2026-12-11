@@ -190,24 +190,16 @@ VK_ESCAPE = 0x1B
 PTT_KEYS = {
     "LShift": 0xA0,    # левый Shift
     "LCtrl": 0xA2,     # левый Ctrl
-    "RShift": 0xA1,    # правый Shift (правая сторона почти свободна)
-    "RCtrl": 0xA3,     # правый Ctrl
     "CapsLock": 0x14,  # Caps Lock - классика раций (Discord и т.п.)
     "LMouse": 0x01,    # левая кнопка мыши (осторожно: выделение/перетаскивание)
-    "MMouse": 0x04,    # средняя кнопка (клик колесом)
-    "MouseBack": 0x05, # боковая кнопка мыши "назад"
-    "MouseFwd": 0x06,  # боковая кнопка мыши "вперед"
+    "RMouse": 0x02,    # правая кнопка мыши (при отпускании может всплыть меню)
 }
 KEY_LABELS = {
     "LShift": "Левый Shift",
     "LCtrl": "Левый Ctrl",
-    "RShift": "Правый Shift",
-    "RCtrl": "Правый Ctrl",
     "CapsLock": "Caps Lock",
     "LMouse": "Левая кнопка мыши",
-    "MMouse": "Средняя кнопка (колесо)",
-    "MouseBack": "Боковая мыши «назад»",
-    "MouseFwd": "Боковая мыши «вперед»",
+    "RMouse": "Правая кнопка мыши",
 }
 DEFAULT_PTT = "LCtrl"
 
