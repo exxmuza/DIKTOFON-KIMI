@@ -43,6 +43,16 @@
 
 Обновление: правый клик по микрофончику → «Обновить программу».
 
+### Где взять ключ Groq (пошагово, 5 минут)
+
+1. Откройте **[console.groq.com/keys](https://console.groq.com/keys)** в браузере.
+2. Нажмите **«Sign up»** / **«Continue with Google»** и зайдите через Google или email — регистрация бесплатная, банковская карта **не нужна**.
+3. После входа нажмите **«Create API Key»** (кнопка рядом с заголовком «API Keys»).
+4. Скопируйте появившийся ключ — он выглядит так: `gsk_AbCdEfGh...` (длинная строка). **Показывается один раз** — сразу скопируйте.
+5. Вставьте ключ в окно программы (при первом запуске `VoiceTyping.exe` спросит его сам) — или в `install.bat`, если ставите из исходников.
+
+Готово. Бесплатного лимита Groq хватает на часы ежедневной диктовки с огромным запасом. Если ключ случайно засветился кому-то чужому — на той же странице нажмите на него → «Delete» и создайте новый.
+
 ## Требования
 
 - Windows 10 / 11 (64-bit)
@@ -120,7 +130,7 @@ kimi-daimon kimi-plugin register-personal <папка репозитория> --
 
 Hold the **push-to-talk key** (default **Left Ctrl**; pick any of 3 in the tray menu: Shift / Ctrl / Caps Lock) → speak Russian → release → the transcript is pasted at the cursor in **any Windows app** (Kimi chat, browsers, VS Code, Word, Telegram). Powered by **Whisper large-v3-turbo via Groq's free API** — 2–8 s per phrase, excellent Russian accuracy.
 
-**Install:** install Python 3.10+ (check "Add to PATH") → get a free key at [console.groq.com/keys](https://console.groq.com/keys) → run `install.bat` → paste the key. Autostarts with Windows, tray icon included, any language configurable.
+**Install:** install Python 3.10+ (check "Add to PATH") → get a free key at [console.groq.com/keys](https://console.groq.com/keys) (sign up with Google/email, no card needed; then **Create API Key**, copy the `gsk_...` string — shown once) → run `install.bat` → paste the key. Autostarts with Windows, tray icon included, any language configurable.
 
 ---
 
