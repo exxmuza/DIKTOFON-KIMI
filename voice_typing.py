@@ -81,7 +81,12 @@ def beep_ok():
     beep(1000, 90); time.sleep(0.09); beep(1400, 120)
 
 def beep_err():
-    beep(280, 350)
+    # ТРИ коротких писка = что-то пошло не так (нет сети / Groq недоступен /
+    # не распозналось). Один низкий «бульк» больше не используется —
+    # его невозможно отличить от обычных сигналов.
+    for _ in range(3):
+        beep(420, 110)
+        time.sleep(0.13)
 
 # ------------------------------------------------------------- микрофон (winmm)
 
@@ -1050,15 +1055,16 @@ def main_loop():
                         beep(500, 90)
                     else:
                         beep(700, 90)           # отправка
+                        text = None
                         try:
                             t0 = time.time()
                             text = transcribe(cfg, wav)
                             log("transcribed in %.1fs: %s" % (time.time() - t0, text[:200]))
                         except Exception as e:
                             log("transcribe error: %s" % e)
-                            text = ""
-                            beep_err()
-                        if text:
+                        if not text:
+                            beep_err()          # три писка: сеть/Groq/пустой результат
+                        else:
                             if cfg["paste_trailing_space"]:
                                 text += " "
                             try:
@@ -1069,8 +1075,6 @@ def main_loop():
                             except Exception as e:
                                 log("paste error: %s" % e)
                                 beep_err()
-                        else:
-                            beep_err()
             prev_shift = shift
     finally:
         if tray is not None:
