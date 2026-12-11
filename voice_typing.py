@@ -497,6 +497,13 @@ class TrayIcon:
             pass
         return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
+def pump_raw():
+    """Крутит очередь сообщений без трея (нужно хуку мыши во время записи)."""
+    m = MSG()
+    while user32.PeekMessageW(ctypes.byref(m), None, 0, 0, 1):
+        user32.TranslateMessage(ctypes.byref(m))
+        user32.DispatchMessageW(ctypes.byref(m))
+
 def pump_messages(tray):
     m = MSG()
     while user32.PeekMessageW(ctypes.byref(m), None, 0, 0, 1):
@@ -548,6 +555,7 @@ def record_while_shift_held(cfg):
         while True:
             chunks.append(rec.poll_done())
             time.sleep(0.05)
+            pump_raw()                        # без этого хук мыши "засыхает" во время записи
             esc = key_down(VK_ESCAPE)
             if esc and not prev_esc:          # Esc -> отмена
                 cancelled = True
