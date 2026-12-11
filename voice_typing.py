@@ -9,7 +9,7 @@
   - Esc во время записи -> отмена
 
 Клавиша рации выбирается галочкой в меню трей-иконки
-(правый клик по микрофону): Shift / Ctrl / Caps Lock / кнопки мыши.
+(правый клик по микрофону): Shift / Ctrl / Caps Lock.
 
 Защита от случайного срабатывания: если вместе с клавишей рации нажимают
 другие клавиши (горячие комбинации), запись НЕ начинается.
@@ -580,7 +580,8 @@ if __name__ == "__main__":
 # Никакой присланный текст никогда не исполняется — это просто текст.
 
 FEEDBACK_REPO = "exxmuza/sd-feedback"
-FEEDBACK_TOKEN = ""  # fine-grained PAT (только issues в sd-feedback) — добавляется при сборке
+FEEDBACK_TOKEN = ""  # вшивается только в zip релиза при сборке (fine-grained PAT, issues в sd-feedback)
+
 FEEDBACK_KEY = b"C8_YMUNVM9cyJjTncfxR8oQy1DZfn8uzXnqJLkVeHRs="
 
 def sanitize_feedback(text):
