@@ -725,6 +725,14 @@ def record_while_shift_held(cfg):
 # ------------------------------------------------------------- основной цикл
 
 def main_loop():
+    # страж единственного экземпляра: именованный мьютекс.
+    # Второй запуск (двойной клик, гонка автозапуска) молча выходит —
+    # иначе две копии диктуют и вставляют текст дважды.
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    mutex = kernel32.CreateMutexW(None, True, "Local\\VoiceTypingSingleInstance")
+    if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        log("another daemon already running, exiting")
+        return
     cfg = load_config()
     if not cfg["groq_api_key"]:
         log("groq_api_key не задан в voice_config.json")
