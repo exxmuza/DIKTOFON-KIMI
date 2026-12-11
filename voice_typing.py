@@ -541,7 +541,10 @@ def main():
                 import shutil; shutil.rmtree(stage)
             with zipfile.ZipFile(zip_path) as z:
                 z.extractall(stage)
-            inner = os.path.join(stage, "shift-dictation")
+            # папка внутри архива может называться как угодно — берём единственную
+            entries = [e for e in os.listdir(stage)
+                       if os.path.isdir(os.path.join(stage, e))]
+            inner = os.path.join(stage, entries[0]) if entries else stage
             # не трогаем конфиг (ключ!), логи и сам воркер
             keep = {"voice_config.json", "voice_typing.log", "update_now.py"}
             for name in os.listdir(inner):
