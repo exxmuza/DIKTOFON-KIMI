@@ -231,6 +231,28 @@ kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
 kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
 user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
 
+# окно «Книги жалоб» (чтобы диктовать прямо в него)
+FEEDBACK_ROOT = None
+FEEDBACK_TEXT = None
+
+def paste_text(text):
+    """Вставляет текст в активное окно. Если открыто наше окно отзывов и оно
+    на переднем плане — вставляем напрямую в поле, минуя буфер обмена
+    (синтетический Ctrl+V в собственное tkinter-окно не доходит)."""
+    try:
+        if FEEDBACK_ROOT is not None and FEEDBACK_TEXT is not None:
+            hwnd_fg = user32.GetForegroundWindow()
+            hwnd_fb = int(FEEDBACK_ROOT.winfo_id())
+            if hwnd_fg == hwnd_fb:
+                FEEDBACK_ROOT.after(0, lambda: FEEDBACK_TEXT.insert("insert", text))
+                return "direct"
+    except Exception as e:
+        log("paste direct-check error: %s" % e)
+    set_clipboard_text(text)
+    time.sleep(0.1)
+    press_ctrl_v()
+    return "clipboard"
+
 def set_clipboard_text(text):
     data = text.encode("utf-16-le") + b"\x00\x00"
     if not user32.OpenClipboard(None):
@@ -648,6 +670,13 @@ def open_feedback_window():
         txt = tk.Text(root, wrap="word", font=("Segoe UI", 10))
         txt.pack(fill="both", expand=True, padx=10)
         txt.focus_set()
+        global FEEDBACK_ROOT, FEEDBACK_TEXT
+        FEEDBACK_ROOT, FEEDBACK_TEXT = root, txt
+        def _fb_on_close():
+            global FEEDBACK_ROOT, FEEDBACK_TEXT
+            FEEDBACK_ROOT, FEEDBACK_TEXT = None, None
+            root.destroy()
+        root.protocol("WM_DELETE_WINDOW", _fb_on_close)
 
         def send():
             text = sanitize_feedback(txt.get("1.0", "end"))
@@ -815,10 +844,9 @@ def main_loop():
                                 text += " "
                             try:
                                 time.sleep(0.15)
-                                set_clipboard_text(text)
-                                time.sleep(0.15)
-                                press_ctrl_v()
+                                how = paste_text(text)
                                 beep_ok()
+                                log("pasted via %s" % how)
                             except Exception as e:
                                 log("paste error: %s" % e)
                                 beep_err()
