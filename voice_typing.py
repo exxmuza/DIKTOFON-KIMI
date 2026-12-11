@@ -234,18 +234,21 @@ user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
 # окно «Книги жалоб» (чтобы диктовать прямо в него)
 FEEDBACK_ROOT = None
 FEEDBACK_TEXT = None
+FEEDBACK_QUEUE = []  # поток диктовки кладёт, поток окна забирает (опрос each 100ms)
+BOOK_HAS_FOCUS = False  # обновляется потоком окна, читается потоком диктовки
 
 def paste_text(text):
-    """Вставляет текст в активное окно. Если открыто наше окно отзывов и оно
-    на переднем плане — вставляем напрямую в поле, минуя буфер обмена
-    (синтетический Ctrl+V в собственное tkinter-окно не доходит)."""
+    """Вставляет текст в активное окно. Если «Книга жалоб» открыта и в её поле
+    стоит курсор (пользователь кликнул в неё) — вставляем напрямую, минуя буфер
+    обмена: синтетический Ctrl+V в собственное tkinter-окно не доходит."""
     try:
         if FEEDBACK_ROOT is not None and FEEDBACK_TEXT is not None:
-            hwnd_fg = user32.GetForegroundWindow()
-            hwnd_fb = int(FEEDBACK_ROOT.winfo_id())
-            if hwnd_fg == hwnd_fb:
-                FEEDBACK_ROOT.after(0, lambda: FEEDBACK_TEXT.insert("insert", text))
+            log("paste: book open, has_focus=%s" % BOOK_HAS_FOCUS)
+            if BOOK_HAS_FOCUS:
+                FEEDBACK_QUEUE.append(text)
                 return "direct"
+        else:
+            log("paste: book closed (root=%s text=%s)" % (FEEDBACK_ROOT is not None, FEEDBACK_TEXT is not None))
     except Exception as e:
         log("paste direct-check error: %s" % e)
     set_clipboard_text(text)
@@ -672,8 +675,21 @@ def open_feedback_window():
         txt.focus_set()
         global FEEDBACK_ROOT, FEEDBACK_TEXT
         FEEDBACK_ROOT, FEEDBACK_TEXT = root, txt
+        def _fb_poll():
+            global BOOK_HAS_FOCUS
+            while FEEDBACK_QUEUE:
+                FEEDBACK_TEXT.insert("insert", FEEDBACK_QUEUE.pop(0))
+            try:
+                BOOK_HAS_FOCUS = root.focus_get() is not None
+            except Exception:
+                BOOK_HAS_FOCUS = False
+            if FEEDBACK_ROOT is not None:
+                FEEDBACK_ROOT.after(100, _fb_poll)
+        root.after(100, _fb_poll)
+
         def _fb_on_close():
             global FEEDBACK_ROOT, FEEDBACK_TEXT
+            FEEDBACK_QUEUE.clear()
             FEEDBACK_ROOT, FEEDBACK_TEXT = None, None
             root.destroy()
         root.protocol("WM_DELETE_WINDOW", _fb_on_close)
