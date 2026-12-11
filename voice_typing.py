@@ -78,7 +78,14 @@ def beep(freq=880, dur=120):
         pass
 
 def beep_ok():
-    beep(1000, 90); time.sleep(0.09); beep(1400, 120)
+    # ОДИН короткий писк вниз = диктовка вставлена успешно
+    beep(500, 90)
+
+def beep_cancel():
+    # ДВА писка = запись отменена (Esc или слишком короткая)
+    beep(600, 80)
+    time.sleep(0.10)
+    beep(600, 80)
 
 def beep_err():
     # ТРИ коротких писка = что-то пошло не так (нет сети / Groq недоступен /
@@ -1052,7 +1059,7 @@ def main_loop():
                         wav = None
                     if wav is None:
                         log("recording cancelled/too short")
-                        beep(500, 90)
+                        beep_cancel()
                     else:
                         beep(700, 90)           # отправка
                         text = None
