@@ -19,13 +19,13 @@
 В поле появляется: создай скрипт, который чистит временные файлы 
 ```
 
-**Клавиша рации выбирается без перезапуска**: правый клик по значку микрофона в трее → галочкой отмечаете одну из пяти:
-левый **Shift**, левый **Ctrl**, **Caps Lock**, левая и правая **кнопки мыши**.
+**Клавиша рации выбирается без перезапуска**: правый клик по значку микрофона в трее → галочкой отмечаете одну из трёх:
+левый **Shift**, левый **Ctrl**, **Caps Lock**.
 Выбор сохраняется в конфиг сразу.
 
 ## Возможности
 
-- 🎙 **Push-to-talk «как рация»**: клавишу зажали — записываете, отпустили — текст вставлен. Одна кнопка, никаких окон. Клавиша выбирается в меню трея: Shift, Ctrl, Caps Lock или кнопки мыши.
+- 🎙 **Push-to-talk «как рация»**: клавишу зажали — записываете, отпустили — текст вставлен. Одна кнопка, никаких окон. Клавиша выбирается в меню трея: Shift, Ctrl или Caps Lock.
 - 🇷🇺 **Отличный русский из коробки** (Whisper large-v3-turbo, язык задаётся в конфиге — подойдёт любой из 99 языков).
 - 🪟 **Работает в ЛЮБОЙ программе Windows**: Kimi, браузеры, Telegram, Word, VS Code, PyCharm, блокнот, формы на сайтах.
 - 🚀 **Автозапуск с Windows**, значок в системном трее (правый клик → «Выход»).
@@ -56,7 +56,7 @@
 | `model` | `whisper-large-v3-turbo` | `whisper-large-v3` — чуть точнее, медленнее |
 | `language` | `ru` | код языка ISO 639-1 |
 | `hold_to_start_sec` | `0.45` | сколько держать клавишу до начала записи |
-| `ptt_key` | `LCtrl` | клавиша рации (удобнее менять галочкой в меню трея): `LShift`, `LCtrl`, `CapsLock`, `LMouse`, `RMouse` |
+| `ptt_key` | `LCtrl` | клавиша рации (удобнее менять галочкой в меню трея): `LShift`, `LCtrl`, `CapsLock` |
 | `paste_trailing_space` | `true` | добавлять пробел после вставленного текста |
 
 ## Установка как плагин Kimi Work
@@ -108,7 +108,7 @@ kimi-daimon kimi-plugin register-personal <папка репозитория> --
 
 **Kimi's built-in microphone doesn't understand Russian?** Its speech recognition is the browser Web Speech API — weak/nonexistent Russian support, and no plugin fixes that. **Shift Dictation is a proven workaround.**
 
-Hold the **push-to-talk key** (default **Left Ctrl**; pick any of 9 in the tray menu: Shift / Ctrl / Caps Lock / mouse buttons) → speak Russian → release → the transcript is pasted at the cursor in **any Windows app** (Kimi chat, browsers, VS Code, Word, Telegram). Powered by **Whisper large-v3-turbo via Groq's free API** — 2–8 s per phrase, excellent Russian accuracy.
+Hold the **push-to-talk key** (default **Left Ctrl**; pick any of 3 in the tray menu: Shift / Ctrl / Caps Lock) → speak Russian → release → the transcript is pasted at the cursor in **any Windows app** (Kimi chat, browsers, VS Code, Word, Telegram). Powered by **Whisper large-v3-turbo via Groq's free API** — 2–8 s per phrase, excellent Russian accuracy.
 
 **Install:** install Python 3.10+ (check "Add to PATH") → get a free key at [console.groq.com/keys](https://console.groq.com/keys) → run `install.bat` → paste the key. Autostarts with Windows, tray icon included, any language configurable.
 

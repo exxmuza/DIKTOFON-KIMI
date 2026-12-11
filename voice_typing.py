@@ -191,53 +191,13 @@ PTT_KEYS = {
     "LShift": 0xA0,    # левый Shift
     "LCtrl": 0xA2,     # левый Ctrl
     "CapsLock": 0x14,  # Caps Lock - классика раций (Discord и т.п.)
-    "LMouse": 0x01,    # левая кнопка мыши (осторожно: выделение/перетаскивание)
-    "RMouse": 0x02,    # правая кнопка мыши (при отпускании может всплыть меню)
 }
 KEY_LABELS = {
     "LShift": "Левый Shift",
     "LCtrl": "Левый Ctrl",
     "CapsLock": "Caps Lock",
-    "LMouse": "Левая кнопка мыши",
-    "RMouse": "Правая кнопка мыши",
 }
 DEFAULT_PTT = "LCtrl"
-
-# ---- низкоуровневый хук мыши (WH_MOUSE_LL). При диктовке кнопкой мыши
-# отпускание этой кнопки "глотается", иначе после каждой фразы всплывает
-# контекстное меню / срабатывает клик, меню ворует фокус и следующие
-# нажатия съедаются на его закрытие - диктовка "перестаёт работать".
-MOUSE_UP_MSG = {0x01: 0x0202,    # VK_LBUTTON -> WM_LBUTTONUP
-                0x02: 0x0205}    # VK_RBUTTON -> WM_RBUTTONUP
-
-mouse_state = {"recording": False, "stop": False,
-               "swallow_until": 0.0, "up_msg": None}
-
-_MOUSE_HOOKPROC = ctypes.WINFUNCTYPE(wintypes.LPARAM, ctypes.c_int,
-                                     wintypes.WPARAM, wintypes.LPARAM)
-
-def _mouse_hook_proc(nCode, wParam, lParam):
-    if nCode == 0 and mouse_state["up_msg"] is not None \
-            and wParam == mouse_state["up_msg"]:
-        if mouse_state["recording"]:
-            mouse_state["stop"] = True
-            mouse_state["recording"] = False
-            return 1                        # отпускание не отдаём дальше - меню не всплывёт
-        if time.time() < mouse_state["swallow_until"]:
-            return 1                        # недавняя отмена Esc - тоже глотаем
-    return user32.CallNextHookEx(None, nCode, wParam, lParam)
-
-def install_mouse_hook():
-    user32.CallNextHookEx.restype = wintypes.LPARAM
-    user32.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int,
-                                      wintypes.WPARAM, wintypes.LPARAM]
-    user32.SetWindowsHookExW.restype = wintypes.HHOOK
-    user32.SetWindowsHookExW.argtypes = [ctypes.c_int, _MOUSE_HOOKPROC,
-                                         wintypes.HMODULE, wintypes.DWORD]
-    user32.UnhookWindowsHookEx.argtypes = [wintypes.HHOOK]
-    proc = _MOUSE_HOOKPROC(_mouse_hook_proc)
-    hook = user32.SetWindowsHookExW(14, proc, None, 0)   # WH_MOUSE_LL, все потоки
-    return hook, proc
 
 def key_down(vk):
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
@@ -503,13 +463,6 @@ class TrayIcon:
             pass
         return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
-def pump_raw():
-    """Крутит очередь сообщений без трея (нужно хуку мыши во время записи)."""
-    m = MSG()
-    while user32.PeekMessageW(ctypes.byref(m), None, 0, 0, 1):
-        user32.TranslateMessage(ctypes.byref(m))
-        user32.DispatchMessageW(ctypes.byref(m))
-
 def pump_messages(tray):
     m = MSG()
     while user32.PeekMessageW(ctypes.byref(m), None, 0, 0, 1):
@@ -638,35 +591,23 @@ def record_while_shift_held(cfg):
     prev_esc = False
     t0 = time.time()
     cancelled = False
-    is_mouse = vk in MOUSE_UP_MSG
-    if is_mouse:
-        mouse_state["recording"] = True
-        mouse_state["stop"] = False
     try:
         rec.start()
         while True:
             chunks.append(rec.poll_done())
             time.sleep(0.05)
-            pump_raw()                        # без этого хук мыши "засыхает" во время записи
             esc = key_down(VK_ESCAPE)
             if esc and not prev_esc:          # Esc -> отмена
                 cancelled = True
                 break
             prev_esc = esc
-            # отпускание клавиши -> стоп (для мыши хук ставит stop, дублируем опросом)
-            if not key_down(vk):
-                break
-            if is_mouse and mouse_state["stop"]:
+            if not key_down(vk):              # отпустили клавишу -> стоп
                 break
             if time.time() - t0 > cfg["max_duration_sec"]:
                 break
         chunks.append(rec.poll_done())
     finally:
         chunks.append(rec.stop())
-        if is_mouse:
-            mouse_state["recording"] = False
-            # короткое окно: если отпускание пришло во время отмены Esc - тоже глотнуть
-            mouse_state["swallow_until"] = time.time() + 1.5
     if cancelled:
         return None
     data = b"".join(chunks)
@@ -697,9 +638,6 @@ def main_loop():
     except Exception as e:
         log("tray error: %s" % e)
     log("daemon started, push-to-talk=%s (hold %.2fs to arm)" % (cfg["ptt_key"], cfg["hold_to_start_sec"]))
-    mouse_hook, mouse_hook_proc = install_mouse_hook()
-    if not mouse_hook:
-        log("mouse hook install failed")
     beep(880, 100)  # сигнал «я запущен»
     prev_shift = False
     armed_since = None   # когда Shift зажали (возможное начало диктовки)
@@ -715,9 +653,7 @@ def main_loop():
                     launch_update()
                     break
             now = time.time()
-            cur_vk = ptt_vk(cfg)
-            mouse_state["up_msg"] = MOUSE_UP_MSG.get(cur_vk)
-            shift = key_down(cur_vk)
+            shift = key_down(ptt_vk(cfg))
             other = other_key_down()
             if other:
                 last_other = now
@@ -767,8 +703,6 @@ def main_loop():
                             beep_err()
             prev_shift = shift
     finally:
-        if mouse_hook:
-            user32.UnhookWindowsHookEx(mouse_hook)
         if tray is not None:
             tray.remove()
         if os.path.exists(pid_path):
