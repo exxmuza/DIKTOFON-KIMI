@@ -1109,7 +1109,12 @@ def self_test():
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
         self_test()
-    elif FROZEN and "--update-worker" in sys.argv:
+    elif FROZEN and ("--update-worker" in sys.argv or "--update-do" in sys.argv):
+        if "--update-do" in sys.argv:
+            # временная копия (TEMP\sd_updater.exe) обновляет УСТАНОВЛЕННУЮ папку
+            BASE_DIR = INSTALL_DIR
+            CONFIG_PATH = os.path.join(BASE_DIR, "voice_config.json")
+            LOG_PATH = os.path.join(BASE_DIR, "voice_typing.log")
         update_worker_main()
     elif FROZEN and not installed_here():
         self_install()
