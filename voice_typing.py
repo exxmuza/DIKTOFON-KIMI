@@ -72,10 +72,16 @@ def load_config():
     return cfg
 
 def beep(freq=880, dur=120):
+    if MUTED["on"]:
+        return
     try:
         winsound.Beep(freq, dur)
     except Exception:
         pass
+
+# Глобальный флажок беззвучного режима: писки не мешают, диктовка работает.
+# Переключается пунктом «Отключить звук» в меню трея, запоминается в конфиге.
+MUTED = {"on": False}
 
 def beep_ok():
     # ОДИН короткий писк вниз = диктовка вставлена успешно
@@ -318,6 +324,7 @@ NIF_ICON = 0x02
 NIF_TIP = 0x04
 NIF_SHOWTIP = 0x80
 NIM_ADD = 0
+NIM_MODIFY = 1
 NIM_DELETE = 2
 WM_TRAY = 0x8001           # WM_USER + 1
 WM_QUIT_ = 0x0012
@@ -403,20 +410,25 @@ class TrayIcon:
     ID_EXIT = 1000
     ID_UPDATE = 1001
     ID_FEEDBACK = 1002
+    ID_MUTE = 1003
     ID_KEY_BASE = 2000   # ID клавиш рации = ID_KEY_BASE + индекс в PTT_KEYS
 
-    def __init__(self, icon_path, tip, cfg=None):
+    def __init__(self, icon_path, tip, cfg=None, icon_off_path=None):
         self.want_exit = False
         self.want_update = False
         self.want_feedback = False
         self.tip = tip
         self.cfg = cfg
+        MUTED["on"] = bool((cfg or {}).get("muted"))
         kernel32.GetModuleHandleW.restype = wintypes.HMODULE
         self.hinst = kernel32.GetModuleHandleW(None)
         self._wndproc = WNDPROC(self._on_msg)   # держим ссылку!
         self.hicon = user32.LoadImageW(self.hinst, icon_path, 1, 0, 0, 0x10)
         if not self.hicon:
             raise RuntimeError("не удалось загрузить mic.ico")
+        self.hicon_off = 0
+        if icon_off_path and os.path.exists(icon_off_path):
+            self.hicon_off = user32.LoadImageW(self.hinst, icon_off_path, 1, 0, 0, 0x10)
         class_name = "VoiceTypingTrayW1"
         wc = WNDCLASSW()
         wc.lpfnWndProc = ctypes.cast(self._wndproc, wintypes.LPVOID)
@@ -436,6 +448,9 @@ class TrayIcon:
         for i, name in enumerate(self.key_names):
             flags = 0x0008 if name == cur else 0x0000   # MF_CHECKED
             user32.AppendMenuW(self.menu, flags, self.ID_KEY_BASE + i, KEY_LABELS[name])
+        user32.AppendMenuW(self.menu, 0x0800, 0, None)          # разделитель
+        mute_flags = 0x0008 if MUTED["on"] else 0x0000          # MF_CHECKED
+        user32.AppendMenuW(self.menu, mute_flags, self.ID_MUTE, "Отключить звук")
         user32.AppendMenuW(self.menu, 0x0800, 0, None)          # разделитель
         user32.AppendMenuW(self.menu, 0x0000, self.ID_UPDATE, "Обновить программу")
         user32.AppendMenuW(self.menu, 0x0000, self.ID_FEEDBACK, "Книга жалоб и предложений")
@@ -457,6 +472,28 @@ class TrayIcon:
                                  0x0008 if i == idx else 0x0000)
         log("ptt key set to %s" % name)
 
+    def _toggle_mute(self):
+        """Вкл/выкл всех звуков. Галочка + значок с перечёркнутым микрофоном."""
+        MUTED["on"] = not MUTED["on"]
+        if self.cfg is not None:
+            self.cfg["muted"] = MUTED["on"]
+            try:
+                with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+                    json.dump(self.cfg, f, ensure_ascii=False, indent=2)
+            except Exception as e:
+                log("config write error: %s" % e)
+        user32.CheckMenuItem(self.menu, self.ID_MUTE, 0x0008 if MUTED["on"] else 0x0000)
+        self._refresh_icon()
+        log("sound %s" % ("off" if MUTED["on"] else "on"))
+
+    def _refresh_icon(self):
+        """Сменить значок/подсказку в трее (NIM_MODIFY)."""
+        nid = self._nid()
+        if MUTED["on"] and self.hicon_off:
+            nid.hIcon = self.hicon_off
+            nid.szTip = self.tip + " (звук выкл.)"
+        shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid))
+
     def _nid(self):
         nid = NOTIFYICONDATAW()
         nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
@@ -470,6 +507,8 @@ class TrayIcon:
 
     def _add_icon(self):
         shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(self._nid()))
+        if MUTED["on"]:
+            self._refresh_icon()
 
     def remove(self):
         if self.hwnd:
@@ -503,6 +542,9 @@ class TrayIcon:
                     return 0
                 if cmd == self.ID_FEEDBACK:
                     self.want_feedback = True
+                    return 0
+                if cmd == self.ID_MUTE:
+                    self._toggle_mute()
                     return 0
                 base = self.ID_KEY_BASE
                 if base <= cmd < base + len(self.key_names):
@@ -750,7 +792,7 @@ def ensure_resources():
     meipass = getattr(sys, "_MEIPASS", None)
     if not meipass:
         return
-    for name in ("groq_upload.ps1", "mic.ico"):
+    for name in ("groq_upload.ps1", "mic.ico", "mic_off.ico"):
         dst = os.path.join(BASE_DIR, name)
         src_f = os.path.join(meipass, name)
         if not os.path.exists(dst) and os.path.exists(src_f):
@@ -1013,7 +1055,8 @@ def main_loop():
         f.write(str(os.getpid()))
     tray = None
     try:
-        tray = TrayIcon(os.path.join(BASE_DIR, "mic.ico"), TIP_TEXT, cfg)
+        tray = TrayIcon(os.path.join(BASE_DIR, "mic.ico"), TIP_TEXT, cfg,
+                        icon_off_path=os.path.join(BASE_DIR, "mic_off.ico"))
     except Exception as e:
         log("tray error: %s" % e)
     log("daemon started, push-to-talk=%s (hold %.2fs to arm)" % (cfg["ptt_key"], cfg["hold_to_start_sec"]))
