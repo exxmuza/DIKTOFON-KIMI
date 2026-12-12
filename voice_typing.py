@@ -690,7 +690,7 @@ def submit_feedback(text):
     except Exception as e:
         log("feedback local save error: %s" % e)
     if not FEEDBACK_TOKEN:
-        return "local"
+        return ("local", None)
     try:
         import urllib.request
         req = urllib.request.Request(
@@ -702,11 +702,26 @@ def submit_feedback(text):
                      "Content-Type": "application/json",
                      "User-Agent": "shift-dictation-feedback"})
         with urllib.request.urlopen(req, timeout=30) as r:
-            r.read()
-        return "sent"
+            issue = json.load(r)
+        num = issue.get("number")
+        # «ответ разработчика» прямо в книге: человек видит, что сообщение точно дошло
+        try:
+            req_c = urllib.request.Request(
+                "https://api.github.com/repos/%s/issues/%s/comments" % (FEEDBACK_REPO, num),
+                data=json.dumps({"body": "🎤 **Принято, спасибо!** Сообщение дошло до разработчика. "
+                                         "Ответим здесь или в следующей версии программы."}).encode("utf-8"),
+                headers={"Authorization": "Bearer %s" % FEEDBACK_TOKEN,
+                         "Accept": "application/vnd.github+json",
+                         "Content-Type": "application/json",
+                         "User-Agent": "shift-dictation-feedback"})
+            with urllib.request.urlopen(req_c, timeout=30) as r:
+                r.read()
+        except Exception as e:
+            log("feedback reply error: %s" % e)
+        return ("sent", num)
     except Exception as e:
         log("feedback post error: %s" % e)
-        return "local"
+        return ("local", None)
 
 def open_feedback_window():
     try:
@@ -762,10 +777,11 @@ def open_feedback_window():
                 messagebox.showinfo("Книга жалоб", "Пусто — напишите хоть пару слов.")
                 return
             try:
-                mode = submit_feedback(text)
-                log("feedback %s: %d chars" % (mode, len(text)))
+                mode, num = submit_feedback(text)
+                log("feedback %s (#%s): %d chars" % (mode, num, len(text)))
                 if mode == "sent":
-                    messagebox.showinfo("Книга жалоб", "Спасибо! Отправлено разработчику.")
+                    messagebox.showinfo("Книга жалоб",
+                                        "🎤 Принято, спасибо!\nВаше сообщение у разработчика, запись №%s." % num)
                 else:
                     messagebox.showinfo("Книга жалоб",
                                         "Спасибо! Записано в зашифрованную книгу — разработчик прочитает.")
